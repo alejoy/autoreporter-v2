@@ -138,6 +138,7 @@ def _nocodb() -> NocoDBClient:
     return NocoDBClient(
         base_url=_cfg("NOCODB_URL", "https://nocodb.enloop.tech"),
         token=token,
+        base_id=_cfg("NOCODB_BASE_ID", "prfhnvjrr3mqyi5"),
         table_id=_cfg("NOCODB_VIDEO_TABLE_ID", "mfg9bmpjoig231m"),
         record_url_template=_cfg(
             "NOCODB_RECORD_URL",
