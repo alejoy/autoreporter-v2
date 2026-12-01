@@ -32,11 +32,9 @@ DERIVATIVES_TELEGRAM_CHAT_ID=... # opcional: grupo de editores
 DERIVATIVES_LLM_CONFIG_ID=...    # opcional: id en llm_configs (si no, el primer Anthropic activo)
 ```
 
-Activar un sitio (id de la tabla `sites`):
-
-```sql
-UPDATE sites SET video_config = '{"flow":"queue","tag_slug":"video","display_name":"Diario A","cierre":"Más información en diarioa.com.ar."}' WHERE id = 1;
-```
+Activar un sitio: en el panel, **Sitios → editar → "Videos y placas (Newsroom OS)"**.
+Ahí elegís el modo, la etiqueta de WordPress, el nombre del medio y la frase de cierre.
+(Requiere recompilar el frontend: `cd frontend && npm install && npm run build`.)
 
 `flow`: `queue` (todo queda "Para aprobar", recomendado), `auto` (pasa a "Aprobado"
 solo si la verificación dio OK y es apta) o `disabled`.
