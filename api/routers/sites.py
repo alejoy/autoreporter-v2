@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, HttpUrl, model_validator
 from typing import Optional, Literal
 from psycopg2.extras import Json
 
@@ -16,6 +16,19 @@ class VideoConfig(BaseModel):
     tag_slug: str = "video"
     display_name: Optional[str] = None
     cierre: Optional[str] = None
+    # HeyGen (si están vacíos se usan HEYGEN_AVATAR_ID / HEYGEN_VOICE_ID del entorno)
+    avatar_id: Optional[str] = None
+    avatar_type: Literal["avatar", "talking_photo"] = "avatar"
+    voice_id: Optional[str] = None
+    voice_speed: Optional[float] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _empty_to_none(cls, data):
+        # El formulario manda "" en los campos vacíos.
+        if isinstance(data, dict):
+            data = {k: v for k, v in data.items() if v not in ("", None)}
+        return data
 
 
 class SiteIn(BaseModel):

@@ -4,7 +4,7 @@ import { getSites, createSite, updateSite, deleteSite } from '../lib/api'
 import { Card, Btn, Input, Select, Toggle, PageHeader, Modal, EmptyState, Badge } from '../components/ui'
 import { Plus, Globe, Pencil, Trash2, Video } from 'lucide-react'
 
-const emptyVideo = { flow: 'disabled', tag_slug: 'video', display_name: '', cierre: '' }
+const emptyVideo = { flow: 'disabled', tag_slug: 'video', display_name: '', cierre: '', avatar_id: '', avatar_type: 'avatar', voice_id: '', voice_speed: '' }
 const empty = { name: '', wp_url: '', wp_user: '', wp_password: '', active: true, video_config: emptyVideo }
 
 const VIDEO_FLOWS = [
@@ -98,6 +98,16 @@ export default function Sites() {
                 <Input label="Etiqueta de WordPress que dispara el video" value={video.tag_slug} onChange={e => setVideo('tag_slug', e.target.value)} placeholder="video" />
                 <Input label="Nombre del medio en el video" value={video.display_name} onChange={e => setVideo('display_name', e.target.value)} placeholder={form.name || 'Diario A'} />
                 <Input label="Frase de cierre del guion" value={video.cierre} onChange={e => setVideo('cierre', e.target.value)} placeholder={`Más información en ${video.display_name || form.name || 'diarioa.com.ar'}.`} />
+                <p className="text-xs text-slate-500 pt-1">HeyGen — vacío usa el avatar y la voz por defecto del servidor. Los IDs se listan con <code>python -m agents.video_producer --list-avatars</code> / <code>--list-voices</code>.</p>
+                <div className="grid grid-cols-3 gap-3">
+                  <Input className="col-span-2" label="ID de avatar" value={video.avatar_id || ''} onChange={e => setVideo('avatar_id', e.target.value)} placeholder="por defecto" />
+                  <Select label="Tipo" value={video.avatar_type || 'avatar'} onChange={e => setVideo('avatar_type', e.target.value)}>
+                    <option value="avatar">Avatar</option>
+                    <option value="talking_photo">Foto parlante</option>
+                  </Select>
+                  <Input className="col-span-2" label="ID de voz" value={video.voice_id || ''} onChange={e => setVideo('voice_id', e.target.value)} placeholder="por defecto" />
+                  <Input label="Velocidad" type="number" step="0.05" min="0.5" max="1.5" value={video.voice_speed ?? ''} onChange={e => setVideo('voice_speed', e.target.value)} placeholder="1.0" />
+                </div>
               </>
             )}
           </div>

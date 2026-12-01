@@ -57,6 +57,32 @@ def _add_derivatives_job():
     log.info(f"Derivados programado cada {minutes} min.")
 
 
+def _run_video_producer():
+    log.info("[Scheduler] Ejecutando ciclo de video (HeyGen)")
+    subprocess.run(
+        [sys.executable, "-m", "agents.video_producer", "--cycle"],
+        cwd=ENGINE_DIR,
+        check=False,
+    )
+
+
+def _add_video_job():
+    """HeyGen: manda los registros Aprobado y sigue los renders. Se activa con HEYGEN_ENABLED=1."""
+    if os.environ.get("HEYGEN_ENABLED", "").lower() not in ("1", "true", "yes"):
+        log.info("HeyGen deshabilitado (HEYGEN_ENABLED no está en 1).")
+        return
+    minutes = int(os.environ.get("HEYGEN_INTERVAL_MIN", "5"))
+    _scheduler.add_job(
+        _run_video_producer,
+        IntervalTrigger(minutes=minutes),
+        id="video_producer",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    log.info(f"HeyGen programado cada {minutes} min.")
+
+
 def start(app):
     """Llama a esta función en el startup de FastAPI."""
     from api.db import get_conn
@@ -77,6 +103,7 @@ def start(app):
         log.info(f"Pipeline {p['id']} programado: {p['cron_expr']}")
 
     _add_derivatives_job()
+    _add_video_job()
     _scheduler.start()
     log.info(f"Scheduler iniciado con {len(pipelines)} pipelines.")
 

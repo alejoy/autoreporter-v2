@@ -310,8 +310,32 @@ def format_placas(d: dict) -> str:
     return "\n".join(lines)
 
 
+_RELATIVE_DAYS = re.compile(r"\b(hoy|ayer|mañana|anoche|anteayer|pasado mañana)\b", re.IGNORECASE)
+_DIGITS = re.compile(r"\S*\d\S*")
+
+
+def style_problems(guion: str) -> list[str]:
+    """Controles de estilo que el modelo a veces no cumple (la verificación solo mira los datos)."""
+    guion = guion or ""
+    probs = []
+    n = word_count(guion)
+    if n < MIN_PALABRAS or n > MAX_PALABRAS:
+        probs.append(f"largo fuera de rango: {n} palabras (esperado {MIN_PALABRAS}-{MAX_PALABRAS})")
+    rel = sorted({m.group(0).lower() for m in _RELATIVE_DAYS.finditer(guion)})
+    if rel:
+        probs.append(f"fechas relativas ({', '.join(rel)}): reemplazar por la fecha")
+    nums = list(dict.fromkeys(m.group(0).strip(".,;:") for m in _DIGITS.finditer(guion)))
+    if nums:
+        probs.append(f"números en cifras ({', '.join(nums[:8])}): escribirlos como se dicen")
+    return probs
+
+
 def build_observaciones(d: dict, verif: dict) -> str:
     obs = [f"Guion: {word_count(d.get('guion', ''))} palabras."]
+    estilo = style_problems(d.get("guion", ""))
+    if estilo:
+        obs.append("Estilo del guion: REVISAR")
+        obs += [f"- {p}" for p in estilo]
     if not d.get("apto_video", True):
         obs.append(f"NO APTO PARA VIDEO: {d.get('motivo_no_apto') or 'sin motivo'}")
     if verif.get("ok"):
@@ -323,7 +347,8 @@ def build_observaciones(d: dict, verif: dict) -> str:
 
 
 def decide_estado(flow: str, d: dict, verif: dict) -> str:
-    if flow == "auto" and verif.get("ok") and d.get("apto_video", True):
+    if (flow == "auto" and verif.get("ok") and d.get("apto_video", True)
+            and not style_problems(d.get("guion", ""))):
         return nc.ESTADO_APROBADO
     return nc.ESTADO_PARA_APROBAR
 
@@ -388,6 +413,9 @@ def _telegram_msg(rec_id, record, d, verif, noco: NocoDBClient) -> str:
     ]
     if not verif.get("ok"):
         lines.append(f"⚠️ Verificación: {len(verif.get('problemas', []))} punto(s) a revisar")
+    estilo = style_problems(d.get("guion", ""))
+    if estilo:
+        lines.append(f"✏️ Estilo: {len(estilo)} punto(s) a corregir en el guion")
     if not d.get("apto_video", True):
         lines.append(f"⚠️ No apto para video: {esc(d.get('motivo_no_apto'))}")
     url = noco.record_url(rec_id)
