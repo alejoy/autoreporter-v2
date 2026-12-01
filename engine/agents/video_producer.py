@@ -8,8 +8,9 @@ Ciclo (cada HEYGEN_INTERVAL_MIN minutos, lo dispara api/scheduler.py si HEYGEN_E
   2. Toma los registros "Aprobado" (hasta HEYGEN_MAX_PER_CYCLE), manda el "Guion final"
      a HeyGen y los pasa a "Renderizando" con el "ID render HeyGen".
 
-Avatar y voz: se configuran por sitio en el panel (Sitios → Videos y placas) o, si el
-sitio no los tiene, con HEYGEN_AVATAR_ID y HEYGEN_VOICE_ID. Formato vertical 1080x1920.
+Usa la API v3 de HeyGen (POST /v3/videos). Avatar ("look") y voz se configuran por sitio
+en el panel (Sitios → Videos y placas) o, si el sitio no los tiene, con HEYGEN_AVATAR_ID y
+HEYGEN_VOICE_ID. Formato vertical 9:16 en 1080p. Costo de referencia: US$0,10 por segundo.
 
 El link que devuelve HeyGen vence a los pocos días. Para conseguir uno nuevo:
     python -m agents.video_producer --refresh-link <ID del registro en NocoDB>
@@ -17,7 +18,7 @@ El link que devuelve HeyGen vence a los pocos días. Para conseguir uno nuevo:
 Uso (desde engine/, con el .env cargado):
     python -m agents.video_producer --cycle
     python -m agents.video_producer --list-avatars
-    python -m agents.video_producer --list-voices [--lang Spanish]
+    python -m agents.video_producer --list-voices [--lang es]
 """
 from __future__ import annotations
 
@@ -50,6 +51,8 @@ class HeyGenError(RuntimeError):
 # HeyGen
 # ---------------------------------------------------------------------------
 class HeyGenClient:
+    """API v3 de HeyGen (la v2 fue retirada): POST /v3/videos y GET /v3/videos/{id}."""
+
     def __init__(self, api_key: str, timeout: int = 30):
         if not api_key:
             raise SystemExit("Falta HEYGEN_API_KEY en el entorno.")
@@ -57,47 +60,63 @@ class HeyGenClient:
         self.session = requests.Session()
         self.session.headers.update({"X-Api-Key": api_key, "Accept": "application/json"})
 
-    def _json(self, resp: requests.Response) -> dict:
+    def _json(self, resp: requests.Response):
         try:
             data = resp.json()
         except ValueError:
             data = {}
-        if resp.status_code >= 400 or data.get("error"):
-            err = data.get("error") or resp.text[:300]
-            raise HeyGenError(f"HeyGen {resp.status_code}: {err}")
-        return data.get("data") or {}
+        err = data.get("error") if isinstance(data, dict) else None
+        if resp.status_code >= 400 or err:
+            if isinstance(err, dict):
+                err = err.get("message") or err
+            raise HeyGenError(f"HeyGen {resp.status_code}: {err or resp.text[:300]}")
+        return data.get("data", data) if isinstance(data, dict) else data
 
     def generate(self, guion: str, avatar_id: str, voice_id: str, title: str,
-                 avatar_type: str = "avatar", speed: float = 1.0) -> str:
-        if avatar_type == "talking_photo":
-            character = {"type": "talking_photo", "talking_photo_id": avatar_id}
-        else:
-            character = {"type": "avatar", "avatar_id": avatar_id, "avatar_style": "normal"}
+                 speed: float = 1.0, locale: str | None = None) -> str:
+        voice_settings: dict = {"speed": speed}
+        if locale:
+            voice_settings["locale"] = locale
         body = {
+            "avatar_id": avatar_id,          # ID de "look" (GET /v3/avatars/looks)
+            "script": guion,
+            "voice_id": voice_id,
             "title": title[:100],
-            "video_inputs": [{
-                "character": character,
-                "voice": {"type": "text", "input_text": guion, "voice_id": voice_id, "speed": speed},
-            }],
-            "dimension": {"width": WIDTH, "height": HEIGHT},
+            "resolution": "1080p",
+            "aspect_ratio": "9:16",          # vertical 1080x1920
+            "voice_settings": voice_settings,
         }
-        data = self._json(self.session.post(f"{HEYGEN_API}/v2/video/generate", json=body,
+        data = self._json(self.session.post(f"{HEYGEN_API}/v3/videos", json=body,
                                              timeout=self.timeout))
-        video_id = data.get("video_id")
+        video_id = (data or {}).get("video_id") or (data or {}).get("id")
         if not video_id:
             raise HeyGenError(f"HeyGen no devolvió video_id: {data}")
         return video_id
 
     def status(self, video_id: str) -> dict:
-        """{'status': pending|waiting|processing|completed|failed, 'video_url': ..., 'error': ...}"""
-        return self._json(self.session.get(f"{HEYGEN_API}/v1/video_status.get",
-                                           params={"video_id": video_id}, timeout=self.timeout))
+        """{'status': pending|processing|completed|failed, 'video_url': ..., ...}"""
+        data = self._json(self.session.get(f"{HEYGEN_API}/v3/videos/{video_id}", timeout=self.timeout))
+        data = dict(data or {})
+        data.setdefault("error", data.get("failure_message") or data.get("error_message"))
+        return data
 
-    def avatars(self) -> dict:
-        return self._json(self.session.get(f"{HEYGEN_API}/v2/avatars", timeout=self.timeout))
+    def _list(self, path: str, params: dict | None = None) -> list[dict]:
+        data = self._json(self.session.get(f"{HEYGEN_API}{path}", params=params or {}, timeout=self.timeout))
+        if isinstance(data, list):
+            return data
+        for key in ("looks", "avatars", "voices", "items", "list", "data"):
+            if isinstance(data.get(key), list):
+                return data[key]
+        return []
 
-    def voices(self) -> list[dict]:
-        return self._json(self.session.get(f"{HEYGEN_API}/v2/voices", timeout=self.timeout)).get("voices", [])
+    def looks(self) -> list[dict]:
+        return self._list("/v3/avatars/looks", {"limit": 100})
+
+    def voices(self, language: str | None = None) -> list[dict]:
+        params = {"limit": 100}
+        if language:
+            params["language"] = language
+        return self._list("/v3/voices", params)
 
 
 def _heygen() -> HeyGenClient:
@@ -119,7 +138,7 @@ def avatar_for(site_name: str, configs: dict[str, dict]) -> dict:
     return {
         "avatar_id": vc.get("avatar_id") or os.environ.get("HEYGEN_AVATAR_ID", ""),
         "voice_id": vc.get("voice_id") or os.environ.get("HEYGEN_VOICE_ID", ""),
-        "avatar_type": vc.get("avatar_type") or os.environ.get("HEYGEN_AVATAR_TYPE", "avatar"),
+        "locale": vc.get("voice_locale") or os.environ.get("HEYGEN_VOICE_LOCALE") or None,
         "speed": float(vc.get("voice_speed") or os.environ.get("HEYGEN_VOICE_SPEED", 1.0)),
     }
 
@@ -196,7 +215,7 @@ def submit_approved(noco: NocoDBClient, hg: HeyGenClient, tg: TelegramNotifier) 
         noco.update(rec_id, {nc.F_ESTADO: nc.ESTADO_RENDERIZANDO})
         try:
             video_id = hg.generate(guion, av["avatar_id"], av["voice_id"], title=titulo,
-                                   avatar_type=av["avatar_type"], speed=av["speed"])
+                                   speed=av["speed"], locale=av["locale"])
         except (HeyGenError, requests.RequestException) as exc:
             noco.update(rec_id, {nc.F_ESTADO: nc.ESTADO_ERROR,
                                  nc.F_OBS: _append_obs(rec, f"No se pudo crear el video: {exc}"[:1000])})
@@ -240,7 +259,7 @@ def _cli():
     ap.add_argument("--cycle", action="store_true", help="Corre un ciclo completo (lo usa el scheduler)")
     ap.add_argument("--list-avatars", action="store_true", help="Lista los avatares de la cuenta de HeyGen")
     ap.add_argument("--list-voices", action="store_true", help="Lista las voces de HeyGen")
-    ap.add_argument("--lang", default="Spanish", help="Filtro de idioma para --list-voices")
+    ap.add_argument("--lang", default="es", help="Código de idioma para --list-voices (es, en, pt...)")
     ap.add_argument("--refresh-link", type=int, metavar="ID", help="Renueva el link vencido de un registro")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO,
@@ -250,15 +269,14 @@ def _cli():
     if args.cycle:
         run_video_cycle()
     elif args.list_avatars:
-        data = _heygen().avatars()
-        for a in data.get("avatars", []):
-            print(f"avatar         {a.get('avatar_id'):40} {a.get('avatar_name')}")
-        for t in data.get("talking_photos", []):
-            print(f"talking_photo  {t.get('talking_photo_id'):40} {t.get('talking_photo_name')}")
+        for lk in _heygen().looks():
+            lid = lk.get("look_id") or lk.get("id") or lk.get("avatar_id")
+            name = lk.get("name") or lk.get("look_name") or lk.get("avatar_name") or ""
+            kind = lk.get("type") or lk.get("avatar_type") or ""
+            print(f"{str(lid):40} {name} {('· ' + kind) if kind else ''}")
     elif args.list_voices:
-        for v in _heygen().voices():
-            if args.lang.lower() in (v.get("language") or "").lower():
-                print(f"{v.get('voice_id'):40} {v.get('name')} · {v.get('language')} · {v.get('gender')}")
+        for v in _heygen().voices(args.lang):
+            print(f"{str(v.get('voice_id')):40} {v.get('name')} · {v.get('language')} · {v.get('gender')}")
     elif args.refresh_link:
         refresh_link(args.refresh_link)
     else:

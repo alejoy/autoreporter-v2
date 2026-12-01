@@ -18,9 +18,9 @@ class VideoConfig(BaseModel):
     cierre: Optional[str] = None
     # HeyGen (si están vacíos se usan HEYGEN_AVATAR_ID / HEYGEN_VOICE_ID del entorno)
     avatar_id: Optional[str] = None
-    avatar_type: Literal["avatar", "talking_photo"] = "avatar"
     voice_id: Optional[str] = None
     voice_speed: Optional[float] = None
+    voice_locale: Optional[str] = None   # ej. "es-AR"; solo si la voz lo soporta
 
     @model_validator(mode="before")
     @classmethod

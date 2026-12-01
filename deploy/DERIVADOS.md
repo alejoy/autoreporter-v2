@@ -65,14 +65,15 @@ Para reintentar una nota en "Error": borrá el registro en NocoDB.
 ## HeyGen (`engine/agents/video_producer.py`)
 
 Flujo en NocoDB: **Aprobado → Renderizando → Video listo** (o **Error** con el motivo).
-Manda el "Guion final" en formato vertical 1080x1920.
+Usa la API v3 (`POST /v3/videos`) y manda el "Guion final" en vertical 9:16, 1080p.
+Costo de referencia de HeyGen: US$0,10 por segundo (un guion de 150 palabras ≈ 1 minuto ≈ US$6).
 
 1. En `.env`: `HEYGEN_API_KEY=...` (HeyGen → Settings → API).
 2. Elegí avatar y voz:
    ```bash
    cd /opt/autoreporter/engine && set -a && source ../.env && set +a
    ../.venv/bin/python -m agents.video_producer --list-avatars
-   ../.venv/bin/python -m agents.video_producer --list-voices --lang Spanish
+   ../.venv/bin/python -m agents.video_producer --list-voices --lang es
    ```
    Cargalos en el panel (Sitios → Videos y placas) o como default en `.env`
    (`HEYGEN_AVATAR_ID`, `HEYGEN_VOICE_ID`).
