@@ -40,6 +40,7 @@ log = logging.getLogger("video_producer")
 HEYGEN_API = "https://api.heygen.com"
 MAX_PER_CYCLE = int(os.environ.get("HEYGEN_MAX_PER_CYCLE", 3))
 WIDTH, HEIGHT = 1080, 1920   # vertical 9:16
+LIST_LIMIT = 50               # máximo que aceptan los listados de HeyGen
 MAX_GUION_CHARS = 4800        # HeyGen acepta hasta 5000 caracteres por bloque de texto
 
 
@@ -59,6 +60,7 @@ class HeyGenClient:
         self.timeout = timeout
         self.session = requests.Session()
         self.session.headers.update({"X-Api-Key": api_key, "Accept": "application/json"})
+        self.last_page_info: dict = {}
 
     def _json(self, resp: requests.Response):
         try:
@@ -104,16 +106,18 @@ class HeyGenClient:
         data = self._json(self.session.get(f"{HEYGEN_API}{path}", params=params or {}, timeout=self.timeout))
         if isinstance(data, list):
             return data
+        self.last_page_info = {k: v for k, v in data.items()
+                               if k in ("has_more", "next_token", "next_cursor", "next", "total")}
         for key in ("looks", "avatars", "voices", "items", "list", "data"):
             if isinstance(data.get(key), list):
                 return data[key]
         return []
 
     def looks(self) -> list[dict]:
-        return self._list("/v3/avatars/looks", {"limit": 100})
+        return self._list("/v3/avatars/looks", {"limit": LIST_LIMIT})
 
     def voices(self, language: str | None = None) -> list[dict]:
-        params = {"limit": 100}
+        params = {"limit": LIST_LIMIT}
         if language:
             params["language"] = language
         return self._list("/v3/voices", params)
@@ -254,6 +258,12 @@ def refresh_link(rec_id: int) -> None:
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+def _print_more(hg: HeyGenClient) -> None:
+    info = hg.last_page_info
+    if info.get("has_more") or info.get("next_token") or info.get("next_cursor") or info.get("next"):
+        print(f"(hay más resultados de los {LIST_LIMIT} mostrados: {info})")
+
+
 def _cli():
     ap = argparse.ArgumentParser(description="Productor de video (HeyGen)")
     ap.add_argument("--cycle", action="store_true", help="Corre un ciclo completo (lo usa el scheduler)")
@@ -269,14 +279,18 @@ def _cli():
     if args.cycle:
         run_video_cycle()
     elif args.list_avatars:
-        for lk in _heygen().looks():
+        hg = _heygen()
+        for lk in hg.looks():
             lid = lk.get("look_id") or lk.get("id") or lk.get("avatar_id")
             name = lk.get("name") or lk.get("look_name") or lk.get("avatar_name") or ""
             kind = lk.get("type") or lk.get("avatar_type") or ""
             print(f"{str(lid):40} {name} {('· ' + kind) if kind else ''}")
+        _print_more(hg)
     elif args.list_voices:
-        for v in _heygen().voices(args.lang):
+        hg = _heygen()
+        for v in hg.voices(args.lang):
             print(f"{str(v.get('voice_id')):40} {v.get('name')} · {v.get('language')} · {v.get('gender')}")
+        _print_more(hg)
     elif args.refresh_link:
         refresh_link(args.refresh_link)
     else:
