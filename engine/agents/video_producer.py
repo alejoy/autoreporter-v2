@@ -19,6 +19,7 @@ Uso (desde engine/, con el .env cargado):
     python -m agents.video_producer --cycle
     python -m agents.video_producer --list-avatars
     python -m agents.video_producer --list-voices [--lang es]
+    python -m agents.video_producer --find-voice "locutor argentino de noticias"
 """
 from __future__ import annotations
 
@@ -117,10 +118,30 @@ class HeyGenClient:
         return self._list("/v3/avatars/looks", {"limit": LIST_LIMIT})
 
     def voices(self, language: str | None = None) -> list[dict]:
-        params = {"limit": LIST_LIMIT}
+        params: dict = {"limit": LIST_LIMIT, "type": "public"}
         if language:
             params["language"] = language
-        return self._list("/v3/voices", params)
+        voices = self._list("/v3/voices", params)
+        if language:  # la API a veces ignora el filtro: lo aplicamos también acá
+            names = LANG_NAMES.get(language.lower(), {language.lower()})
+            voices = [v for v in voices
+                      if (v.get("language") or "").lower() in names
+                      or (v.get("language") or "").lower().startswith(language.lower())]
+        return voices
+
+    def find_voices(self, prompt: str, seed: int = 0) -> list[dict]:
+        """Búsqueda semántica en la biblioteca de voces (POST /v3/voices). Gratis, 3 por seed."""
+        data = self._json(self.session.post(f"{HEYGEN_API}/v3/voices",
+                                             json={"prompt": prompt, "seed": seed},
+                                             timeout=self.timeout))
+        return (data or {}).get("voices", [])
+
+
+LANG_NAMES = {
+    "es": {"spanish", "español", "espanol", "es"},
+    "en": {"english", "en"},
+    "pt": {"portuguese", "português", "pt"},
+}
 
 
 def _heygen() -> HeyGenClient:
@@ -270,6 +291,9 @@ def _cli():
     ap.add_argument("--list-avatars", action="store_true", help="Lista los avatares de la cuenta de HeyGen")
     ap.add_argument("--list-voices", action="store_true", help="Lista las voces de HeyGen")
     ap.add_argument("--lang", default="es", help="Código de idioma para --list-voices (es, en, pt...)")
+    ap.add_argument("--find-voice", metavar="DESCRIPCIÓN",
+                    help='Busca voces por descripción, ej. "locutor argentino de noticias, voz masculina"')
+    ap.add_argument("--seed", type=int, default=0, help="Para --find-voice: 0, 3, 6... trae otras opciones")
     ap.add_argument("--refresh-link", type=int, metavar="ID", help="Renueva el link vencido de un registro")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO,
@@ -291,6 +315,14 @@ def _cli():
         for v in hg.voices(args.lang):
             print(f"{str(v.get('voice_id')):40} {v.get('name')} · {v.get('language')} · {v.get('gender')}")
         _print_more(hg)
+    elif args.find_voice:
+        hg = _heygen()
+        for seed in range(args.seed, args.seed + 3):
+            for v in hg.find_voices(args.find_voice, seed):
+                print(f"{str(v.get('voice_id')):40} {v.get('name')} · {v.get('language')} · "
+                      f"{v.get('gender')} · locale: {'sí' if v.get('support_locale') else 'no'}")
+                if v.get("preview_audio_url"):
+                    print(f"{'':40} escuchar: {v['preview_audio_url']}")
     elif args.refresh_link:
         refresh_link(args.refresh_link)
     else:
