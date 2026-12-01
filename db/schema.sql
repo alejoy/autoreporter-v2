@@ -33,6 +33,7 @@ CREATE TABLE sites (
     wp_url          VARCHAR(500) NOT NULL UNIQUE,    -- "https://miportal.com"
     wp_user         VARCHAR(150) NOT NULL,
     wp_password_enc TEXT         NOT NULL,           -- Application Password encriptada
+    video_config    JSONB        NOT NULL DEFAULT '{}'::jsonb,  -- módulo derivados: flow/tag_slug/display_name/cierre
     active          BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()

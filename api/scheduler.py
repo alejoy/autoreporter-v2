@@ -13,6 +13,7 @@ import subprocess
 import logging
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 log = logging.getLogger("scheduler")
 
@@ -28,6 +29,32 @@ def _run_pipeline(pipeline_id: int):
         cwd=ENGINE_DIR,
         check=False,
     )
+
+
+def _run_derivatives():
+    log.info("[Scheduler] Ejecutando ciclo de derivados")
+    subprocess.run(
+        [sys.executable, "-m", "agents.derivatives", "--cycle"],
+        cwd=ENGINE_DIR,
+        check=False,
+    )
+
+
+def _add_derivatives_job():
+    """Módulo de derivados (video/placas → NocoDB). Se activa con DERIVATIVES_ENABLED=1."""
+    if os.environ.get("DERIVATIVES_ENABLED", "").lower() not in ("1", "true", "yes"):
+        log.info("Derivados deshabilitado (DERIVATIVES_ENABLED no está en 1).")
+        return
+    minutes = int(os.environ.get("DERIVATIVES_INTERVAL_MIN", "10"))
+    _scheduler.add_job(
+        _run_derivatives,
+        IntervalTrigger(minutes=minutes),
+        id="derivatives",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    log.info(f"Derivados programado cada {minutes} min.")
 
 
 def start(app):
@@ -49,6 +76,7 @@ def start(app):
         _add_job(p["id"], p["cron_expr"])
         log.info(f"Pipeline {p['id']} programado: {p['cron_expr']}")
 
+    _add_derivatives_job()
     _scheduler.start()
     log.info(f"Scheduler iniciado con {len(pipelines)} pipelines.")
 
